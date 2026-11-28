@@ -1,3 +1,10 @@
+# admboundary.molit 0.2.2
+
+* **`admb_vworld()` 도 기본으로 invalid 도형을 보정** — 받은 `sf` 객체에
+  `st_simplify()` 등을 쓰면 "Loop 0 is not valid: Edge ... has duplicate
+  vertex" 오류가 나던 문제 해결. `make_valid` 기본값이 `TRUE` 로 바뀜.
+  원본 그대로 받으려면 `make_valid = FALSE`.
+
 # admboundary.molit 0.2.1
 
 * **SHP 저장 시 invalid 도형 자동 보정** — `admb_vworld_shp()` 와 선택창의

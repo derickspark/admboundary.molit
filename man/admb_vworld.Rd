@@ -11,7 +11,7 @@ admb_vworld(
   key = admb_get_vworld_key(),
   domain = "",
   crs = 4326,
-  make_valid = FALSE,
+  make_valid = TRUE,
   quiet = FALSE,
   pause = 0.2
 )
@@ -33,9 +33,8 @@ admb_vworld_shp(level, path, ..., make_valid = TRUE)
 
 \item{crs}{좌표계 EPSG 번호. 기본 \code{4326}.}
 
-\item{make_valid}{\code{TRUE} 면 invalid 도형을 \code{\link[sf:valid]{sf::st_make_valid()}} 로
-보정한다. 기본값은 \code{admb_vworld()} 가 \code{FALSE}, \code{admb_vworld_shp()} 가
-\code{TRUE}.}
+\item{make_valid}{\code{TRUE}(기본값)면 invalid 도형을
+\code{\link[sf:valid]{sf::st_make_valid()}} 로 보정한다. \code{FALSE} 면 원본 그대로 둔다.}
 
 \item{quiet}{\code{TRUE} 면 진행 메시지를 숨긴다.}
 
@@ -68,10 +67,11 @@ them as an \code{sf} object. \code{admb_vworld_shp()} also writes a shapefile.
 전국 \code{"ri"} 는 10분 이상 걸릴 수 있다.
 
 원본에는 중복 꼭짓점, 점이 모자란 고리, 자기교차 때문에
-\code{sf::st_is_valid()} 가 \code{FALSE} 인 도형이 섞여 있다. SHP 로 저장할 때
-(\code{admb_vworld_shp()}, 선택창의 SHP 저장)는 이런 도형을 자동으로 보정하고,
-모든 도형을 MULTIPOLYGON 으로 맞춘다. \code{admb_vworld()} 로 \code{sf} 객체만 받을
-때는 \code{make_valid = TRUE} 를 줘야 보정한다.
+\code{sf::st_is_valid()} 가 \code{FALSE} 인 도형이 섞여 있다. 그대로 두면
+\code{sf::st_simplify()}, \code{sf::st_area()}, \code{sf::st_intersection()} 등이
+"Loop 0 is not valid: Edge ... has duplicate vertex" 오류로 멈춘다.
+그래서 기본으로 이런 도형을 자동 보정하고 모든 도형을 MULTIPOLYGON 으로
+맞춘다. 서버가 준 원본 그대로가 필요하면 \code{make_valid = FALSE} 를 준다.
 }
 \examples{
 \dontrun{

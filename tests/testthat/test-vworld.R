@@ -114,9 +114,13 @@ test_that("invalid 도형만 보정하고 MULTIPOLYGON 으로 맞춘다", {
 
 dup_json <- '{"type":"FeatureCollection","features":[{"type":"Feature","id":"x.1","geometry":{"type":"Polygon","coordinates":[[[127,37],[127.1,37],[127.1,37],[127.1,37.1],[127,37]]]},"properties":{"emd_cd":"11110101"}}],"numberMatched":1}'
 
-test_that("SHP 저장은 기본으로 보정하고, sf 로만 받을 때는 원본 그대로", {
+test_that("기본으로 보정하고, make_valid = FALSE 면 원본 그대로", {
   local_mocked_bindings(.vw_call = function(...) dup_json)
-  raw <- admb_vworld("emd", key = "k", quiet = TRUE, pause = 0)
+  fixed <- admb_vworld("emd", key = "k", quiet = TRUE, pause = 0)
+  expect_true(sf::st_is_valid(fixed))
+  expect_no_error(sf::st_simplify(fixed, dTolerance = 100))
+  raw <- admb_vworld("emd", key = "k", quiet = TRUE, pause = 0,
+                     make_valid = FALSE)
   expect_false(sf::st_is_valid(raw))
   path <- file.path(withr::local_tempdir(), "a.shp")
   suppressMessages(admb_vworld_shp("emd", path, key = "k", quiet = TRUE, pause = 0))

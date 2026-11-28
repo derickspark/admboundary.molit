@@ -181,10 +181,11 @@ admb_codes <- function(level = c("sido", "sigungu", "emd", "ri"),
 #' 전국 `"ri"` 는 10분 이상 걸릴 수 있다.
 #'
 #' 원본에는 중복 꼭짓점, 점이 모자란 고리, 자기교차 때문에
-#' `sf::st_is_valid()` 가 `FALSE` 인 도형이 섞여 있다. SHP 로 저장할 때
-#' (`admb_vworld_shp()`, 선택창의 SHP 저장)는 이런 도형을 자동으로 보정하고,
-#' 모든 도형을 MULTIPOLYGON 으로 맞춘다. `admb_vworld()` 로 `sf` 객체만 받을
-#' 때는 `make_valid = TRUE` 를 줘야 보정한다.
+#' `sf::st_is_valid()` 가 `FALSE` 인 도형이 섞여 있다. 그대로 두면
+#' `sf::st_simplify()`, `sf::st_area()`, `sf::st_intersection()` 등이
+#' "Loop 0 is not valid: Edge ... has duplicate vertex" 오류로 멈춘다.
+#' 그래서 기본으로 이런 도형을 자동 보정하고 모든 도형을 MULTIPOLYGON 으로
+#' 맞춘다. 서버가 준 원본 그대로가 필요하면 `make_valid = FALSE` 를 준다.
 #'
 #' @param level 경계 단위. `"sido"`(시도), `"sigungu"`(시군구),
 #'   `"emd"`(읍면동), `"ri"`(리) 중 하나. [admb_layers()] 참고.
@@ -195,9 +196,8 @@ admb_codes <- function(level = c("sido", "sigungu", "emd", "ri"),
 #' @param key 브이월드 인증키. 기본값은 [admb_get_vworld_key()].
 #' @param domain 인증키 발급 때 등록한 URL. 보통 비워 둔다.
 #' @param crs 좌표계 EPSG 번호. 기본 `4326`.
-#' @param make_valid `TRUE` 면 invalid 도형을 [sf::st_make_valid()] 로
-#'   보정한다. 기본값은 `admb_vworld()` 가 `FALSE`, `admb_vworld_shp()` 가
-#'   `TRUE`.
+#' @param make_valid `TRUE`(기본값)면 invalid 도형을
+#'   [sf::st_make_valid()] 로 보정한다. `FALSE` 면 원본 그대로 둔다.
 #' @param quiet `TRUE` 면 진행 메시지를 숨긴다.
 #' @param pause 호출 사이 대기 시간(초).
 #'
@@ -221,7 +221,7 @@ admb_vworld <- function(level = NULL,
                         key = admb_get_vworld_key(),
                         domain = "",
                         crs = 4326,
-                        make_valid = FALSE,
+                        make_valid = TRUE,
                         quiet = FALSE,
                         pause = 0.2) {
   .vw_check_key(key)
@@ -245,7 +245,7 @@ admb_vworld <- function(level = NULL,
                startsWith(as.character(res[[lay$code_col]]), prefix), ]
   if (!nrow(res)) return(NULL)
   res <- sf::st_set_crs(res, crs)
-  if (make_valid || !is.null(shp_path)) res <- .fix_geometry(res, quiet)
+  if (make_valid) res <- .fix_geometry(res, quiet)
   if (!is.null(shp_path)) .write_shp(res, shp_path)
   if (by_menu) invisible(res) else res
 }
