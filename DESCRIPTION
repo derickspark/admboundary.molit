@@ -1,7 +1,7 @@
 Package: admboundary.molit
 Type: Package
 Title: Download Korean Administrative Boundaries as Shapefiles
-Version: 0.2.2
+Version: 0.3.0
 Authors@R:
     person("Derick S.", "Park", email = "soonmai@gmail.com",
            role = c("aut", "cre"))
@@ -22,6 +22,7 @@ LazyData: false
 Depends:
     R (>= 4.1)
 Imports:
+    cli (>= 3.4.0),
     httr2 (>= 1.0.0),
     jsonlite,
     sf

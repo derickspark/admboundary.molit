@@ -9,10 +9,6 @@
   stringsAsFactors = FALSE
 )
 
-# 한 조건으로 받을 수 있는 최대 건수 (count <= 1000, startindex <= 1000)
-.vw_page <- 1000L
-.vw_max  <- 2000L
-
 #' VWorld boundary layers
 #'
 #' @return A data frame with one row per supported level: `level`, `name`
@@ -83,20 +79,52 @@ admb_layers <- function() .vw_layers
   txt
 }
 
-# prefix 범위를 받되, 2000건이 넘으면 다음 자리 0~9 로 쪼개 재귀 호출
-.vw_fetch <- function(lay, prefix, quiet, ..., read = .vw_read_sf) {
-  n <- .vw_matched(.vw_call(lay, prefix, 1L, 0L, ...))
-  if (n == 0L) return(list())
-  if (n > .vw_max) {
-    if (nchar(prefix) >= lay$code_len - 1L) {
-      stop("코드 ", prefix, " 는 더 쪼갤 수 없습니다.", call. = FALSE)
-    }
-    return(do.call(c, lapply(0:9, function(d)
-      .vw_fetch(lay, paste0(prefix, d), quiet, ..., read = read))))
+# 한 번에 받을 건수. 진행 막대가 20칸쯤 움직이도록 총 건수에 맞추되,
+# 요청이 너무 잘게 쪼개지지 않게 단위별 최솟값을 둔다.
+.vw_page_size <- function(level, n) {
+  floor_by_level <- c(sido = 1, sigungu = 10, emd = 100, ri = 200)[[level]]
+  sizes <- c(1L, 2L, 5L, 10L, 20L, 50L, 100L, 200L, 500L, 1000L)
+  max(sizes[sizes <= max(n / 20, floor_by_level)])
+}
+
+# startindex 는 1000 이하만 되므로, 쪽 크기 p 로 한 조건에서 받을 수 있는 최대 건수
+.vw_cap <- function(page) (1000L %/% page + 1L) * page
+
+# 받을 범위 계획: 한 조건의 건수가 cap 을 넘으면 코드 다음 자리 0~9 로 쪼갠다.
+# 반환값: data.frame(prefix, n) 또는 NULL (0건)
+.vw_plan <- function(lay, prefix, cap, ..., n = NULL) {
+  if (is.null(n)) n <- .vw_matched(.vw_call(lay, prefix, 1L, 0L, ...))
+  if (n == 0L) return(NULL)
+  if (n <= cap) {
+    return(data.frame(prefix = prefix, n = n, stringsAsFactors = FALSE))
   }
-  if (!quiet) message(sprintf("%s [%s*] %d건", lay$name, prefix, n))
-  lapply(seq(0L, n - 1L, by = .vw_page), function(s)
-    read(.vw_call(lay, prefix, .vw_page, s, ...)))
+  if (nchar(prefix) >= lay$code_len - 1L) {
+    stop("코드 ", prefix, " 는 더 쪼갤 수 없습니다.", call. = FALSE)
+  }
+  do.call(rbind, lapply(0:9, function(d)
+    .vw_plan(lay, paste0(prefix, d), cap, ...)))
+}
+
+# prefix 범위 전체를 쪽 단위로 받아 read() 결과의 목록으로 돌려준다.
+.vw_fetch <- function(lay, prefix, quiet, ..., read = .vw_read_sf,
+                      page = NULL, label = "받기") {
+  n0 <- .vw_matched(.vw_call(lay, prefix, 1L, 0L, ...))
+  if (n0 == 0L) return(list())
+  if (is.null(page)) page <- .vw_page_size(lay$level, n0)
+  cap <- .vw_cap(page)
+  if (!quiet && n0 > cap) message("받을 범위 확인 중 (총 ", n0, "건)...")
+  plan <- .vw_plan(lay, prefix, cap, ..., n = n0)
+  pb <- .pb_start(label, sum(plan$n), quiet)
+  on.exit(.pb_done(pb))
+  out <- list()
+  for (i in seq_len(nrow(plan))) {
+    for (s in seq(0L, plan$n[i] - 1L, by = page)) {
+      out[[length(out) + 1L]] <-
+        read(.vw_call(lay, plan$prefix[i], page, s, ...))
+      .pb_tick(pb, min(page, plan$n[i] - s))
+    }
+  }
+  out
 }
 
 .vw_read_sf <- function(txt) sf::st_read(txt, quiet = TRUE)
@@ -149,7 +177,8 @@ admb_codes <- function(level = c("sido", "sigungu", "emd", "ri"),
   props <- c(lay$code_col, nm, if (lay$level != "sido") "full_nm")
   parts <- .vw_fetch(lay, substr(prefix, 1L, lay$code_len - 1L), TRUE,
                      key = key, domain = domain, srs = "EPSG:4326",
-                     pause = pause, props = props, read = .vw_read_props)
+                     pause = pause, props = props, read = .vw_read_props,
+                     page = 1000L)
   empty <- data.frame(code = character(), name = character(),
                       full_name = character(), stringsAsFactors = FALSE)
   if (!length(parts)) return(empty)
@@ -177,8 +206,11 @@ admb_codes <- function(level = c("sido", "sigungu", "emd", "ri"),
 #' `level` 을 주면 선택창 없이 바로 받는다.
 #'
 #' 서버가 한 조건에 최대 2,000건만 돌려주므로, 법정동 코드 범위로 조회하고
-#' 2,000건이 넘는 범위는 코드 앞자리를 한 자리씩 늘려 자동으로 나눠 받는다.
+#' 건수가 많은 범위는 코드 앞자리를 한 자리씩 늘려 자동으로 나눠 받는다.
 #' 전국 `"ri"` 는 10분 이상 걸릴 수 있다.
+#'
+#' 받기, 도형 보정, SHP 저장 단계마다 진행 막대가 진행률, 처리 건수,
+#' 경과 시간, 남은 예상 시간을 보여 준다. `quiet = TRUE` 로 끈다.
 #'
 #' 원본에는 중복 꼭짓점, 점이 모자란 고리, 자기교차 때문에
 #' `sf::st_is_valid()` 가 `FALSE` 인 도형이 섞여 있다. 그대로 두면
@@ -198,7 +230,7 @@ admb_codes <- function(level = c("sido", "sigungu", "emd", "ri"),
 #' @param crs 좌표계 EPSG 번호. 기본 `4326`.
 #' @param make_valid `TRUE`(기본값)면 invalid 도형을
 #'   [sf::st_make_valid()] 로 보정한다. `FALSE` 면 원본 그대로 둔다.
-#' @param quiet `TRUE` 면 진행 메시지를 숨긴다.
+#' @param quiet `TRUE` 면 진행 막대와 메시지를 숨긴다.
 #' @param pause 호출 사이 대기 시간(초).
 #'
 #' @return `admb_vworld()` 는 `sf` 객체. 구역 코드 컬럼(`ctprvn_cd`,
@@ -237,8 +269,10 @@ admb_vworld <- function(level = NULL,
   # 코드 전체 자릿수를 하한으로 주면 서버 비교가 틀어지므로, 조회는 한 자리
   # 짧게 하고 결과에서 다시 거른다.
   query <- substr(prefix, 1L, lay$code_len - 1L)
+  .pb_show_now()
   parts <- .vw_fetch(lay, query, quiet, key = key, domain = domain,
-                     srs = paste0("EPSG:", crs), pause = pause)
+                     srs = paste0("EPSG:", crs), pause = pause,
+                     label = paste0(lay$name, " 받기"))
   if (!length(parts)) return(NULL)
   res <- do.call(rbind, parts)
   res <- res[!duplicated(res[[lay$code_col]]) &
@@ -246,7 +280,7 @@ admb_vworld <- function(level = NULL,
   if (!nrow(res)) return(NULL)
   res <- sf::st_set_crs(res, crs)
   if (make_valid) res <- .fix_geometry(res, quiet)
-  if (!is.null(shp_path)) .write_shp(res, shp_path)
+  if (!is.null(shp_path)) .write_shp(res, shp_path, quiet)
   if (by_menu) invisible(res) else res
 }
 
@@ -275,22 +309,45 @@ admb_vworld <- function(level = NULL,
     }
     f
   }
-  bad <- invalid(g) | planar(invalid(g))
-  if (any(bad)) {
-    g[bad] <- planar(polygons_only(sf::st_make_valid(g[bad])))
-    left <- invalid(g)
-    if (any(left)) g[left] <- polygons_only(sf::st_make_valid(g[left]))
-    if (!quiet) message("invalid 도형 ", sum(bad), "건 보정")
+  pb <- .pb_start("도형 보정", length(g), quiet)
+  on.exit(.pb_done(pb))
+  n_bad <- 0L
+  for (idx in .chunks(length(g))) {
+    part <- g[idx]
+    bad <- invalid(part) | planar(invalid(part))
+    if (any(bad)) {
+      part[bad] <- planar(polygons_only(sf::st_make_valid(part[bad])))
+      left <- invalid(part)
+      if (any(left)) part[left] <- polygons_only(sf::st_make_valid(part[left]))
+      g[idx] <- part
+      n_bad <- n_bad + sum(bad)
+    }
+    .pb_tick(pb, length(idx))
   }
+  .pb_done(pb); pb <- NULL
+  if (n_bad > 0L && !quiet) message("invalid 도형 ", n_bad, "건 보정")
   sf::st_geometry(x) <- sf::st_cast(g, "MULTIPOLYGON")
   x
 }
 
-.write_shp <- function(x, path) {
+# SHP 로 저장. 덩어리로 나눠 이어 쓰면서 진행 막대를 움직인다.
+.write_shp <- function(x, path, quiet = FALSE) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  sf::st_write(x, path, layer_options = "ENCODING=UTF-8",
-               delete_layer = TRUE, quiet = TRUE)
-  message("저장: ", path, " (", nrow(x), "건)")
+  pb <- .pb_start("SHP 저장", nrow(x), quiet)
+  on.exit(.pb_done(pb))
+  first <- TRUE
+  for (idx in .chunks(nrow(x))) {
+    if (first) {
+      sf::st_write(x[idx, ], path, layer_options = "ENCODING=UTF-8",
+                   delete_layer = TRUE, quiet = TRUE)
+      first <- FALSE
+    } else {
+      sf::st_write(x[idx, ], path, append = TRUE, quiet = TRUE)
+    }
+    .pb_tick(pb, length(idx))
+  }
+  .pb_done(pb); pb <- NULL
+  if (!quiet) message("저장: ", path, " (", nrow(x), "건)")
 }
 
 #' @rdname admb_vworld
@@ -298,9 +355,11 @@ admb_vworld <- function(level = NULL,
 #'   파일은 덮어쓴다.
 #' @param ... `admb_vworld()` 로 넘길 인자.
 #' @export
-admb_vworld_shp <- function(level, path, ..., make_valid = TRUE) {
-  x <- admb_vworld(level, ..., make_valid = make_valid)
+admb_vworld_shp <- function(level, path, ..., make_valid = TRUE,
+                            quiet = FALSE) {
+  .pb_show_now()
+  x <- admb_vworld(level, ..., make_valid = make_valid, quiet = quiet)
   if (is.null(x)) stop("받은 구역이 없어 저장하지 않았습니다.", call. = FALSE)
-  .write_shp(x, path)
+  .write_shp(x, path, quiet)
   invisible(x)
 }

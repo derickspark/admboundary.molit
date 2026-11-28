@@ -16,7 +16,7 @@ admb_vworld(
   pause = 0.2
 )
 
-admb_vworld_shp(level, path, ..., make_valid = TRUE)
+admb_vworld_shp(level, path, ..., make_valid = TRUE, quiet = FALSE)
 }
 \arguments{
 \item{level}{경계 단위. \code{"sido"}(시도), \code{"sigungu"}(시군구),
@@ -36,7 +36,7 @@ admb_vworld_shp(level, path, ..., make_valid = TRUE)
 \item{make_valid}{\code{TRUE}(기본값)면 invalid 도형을
 \code{\link[sf:valid]{sf::st_make_valid()}} 로 보정한다. \code{FALSE} 면 원본 그대로 둔다.}
 
-\item{quiet}{\code{TRUE} 면 진행 메시지를 숨긴다.}
+\item{quiet}{\code{TRUE} 면 진행 막대와 메시지를 숨긴다.}
 
 \item{pause}{호출 사이 대기 시간(초).}
 
@@ -63,8 +63,11 @@ them as an \code{sf} object. \code{admb_vworld_shp()} also writes a shapefile.
 \code{level} 을 주면 선택창 없이 바로 받는다.
 
 서버가 한 조건에 최대 2,000건만 돌려주므로, 법정동 코드 범위로 조회하고
-2,000건이 넘는 범위는 코드 앞자리를 한 자리씩 늘려 자동으로 나눠 받는다.
+건수가 많은 범위는 코드 앞자리를 한 자리씩 늘려 자동으로 나눠 받는다.
 전국 \code{"ri"} 는 10분 이상 걸릴 수 있다.
+
+받기, 도형 보정, SHP 저장 단계마다 진행 막대가 진행률, 처리 건수,
+경과 시간, 남은 예상 시간을 보여 준다. \code{quiet = TRUE} 로 끈다.
 
 원본에는 중복 꼭짓점, 점이 모자란 고리, 자기교차 때문에
 \code{sf::st_is_valid()} 가 \code{FALSE} 인 도형이 섞여 있다. 그대로 두면
