@@ -16,7 +16,7 @@ admb_vworld(
   pause = 0.2
 )
 
-admb_vworld_shp(level, path, ...)
+admb_vworld_shp(level, path, ..., make_valid = TRUE)
 }
 \arguments{
 \item{level}{경계 단위. \code{"sido"}(시도), \code{"sigungu"}(시군구),
@@ -33,7 +33,9 @@ admb_vworld_shp(level, path, ...)
 
 \item{crs}{좌표계 EPSG 번호. 기본 \code{4326}.}
 
-\item{make_valid}{\code{TRUE} 면 \code{\link[sf:valid]{sf::st_make_valid()}} 를 적용한다.}
+\item{make_valid}{\code{TRUE} 면 invalid 도형을 \code{\link[sf:valid]{sf::st_make_valid()}} 로
+보정한다. 기본값은 \code{admb_vworld()} 가 \code{FALSE}, \code{admb_vworld_shp()} 가
+\code{TRUE}.}
 
 \item{quiet}{\code{TRUE} 면 진행 메시지를 숨긴다.}
 
@@ -65,8 +67,11 @@ them as an \code{sf} object. \code{admb_vworld_shp()} also writes a shapefile.
 2,000건이 넘는 범위는 코드 앞자리를 한 자리씩 늘려 자동으로 나눠 받는다.
 전국 \code{"ri"} 는 10분 이상 걸릴 수 있다.
 
-일부 도형은 \code{sf::st_is_valid()} 가 \code{FALSE} 이다. 면적·중첩 계산에 쓸
-때는 \code{make_valid = TRUE} 를 권장한다.
+원본에는 중복 꼭짓점, 점이 모자란 고리, 자기교차 때문에
+\code{sf::st_is_valid()} 가 \code{FALSE} 인 도형이 섞여 있다. SHP 로 저장할 때
+(\code{admb_vworld_shp()}, 선택창의 SHP 저장)는 이런 도형을 자동으로 보정하고,
+모든 도형을 MULTIPOLYGON 으로 맞춘다. \code{admb_vworld()} 로 \code{sf} 객체만 받을
+때는 \code{make_valid = TRUE} 를 줘야 보정한다.
 }
 \examples{
 \dontrun{

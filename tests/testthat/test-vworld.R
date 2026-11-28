@@ -90,3 +90,38 @@ test_that("admb_codes 결과가 없으면 0행", {
   local_mocked_bindings(.vw_call = function(...) '{"features":[],"numberMatched":0}')
   expect_equal(nrow(admb_codes("ri", code = "11", key = "k")), 0L)
 })
+
+# 중복 꼭짓점이 있는 고리 하나와 정상 고리 하나
+bad_good <- function() {
+  dup <- sf::st_polygon(list(rbind(c(127, 37), c(127.1, 37), c(127.1, 37),
+                                   c(127.1, 37.1), c(127, 37))))
+  ok <- sf::st_polygon(list(rbind(c(128, 37), c(128.1, 37), c(128.1, 37.1),
+                                  c(128, 37))))
+  sf::st_sf(emd_cd = c("1", "2"), geometry = sf::st_sfc(dup, ok, crs = 4326))
+}
+
+test_that("invalid 도형만 보정하고 MULTIPOLYGON 으로 맞춘다", {
+  x <- bad_good()
+  expect_equal(sf::st_is_valid(x), c(FALSE, TRUE))
+  expect_message(y <- .fix_geometry(x), "1건 보정")
+  expect_true(all(sf::st_is_valid(y)))
+  expect_true(all(sf::st_geometry_type(y) == "MULTIPOLYGON"))
+  expect_equal(y$emd_cd, x$emd_cd)
+  # 유효했던 도형의 좌표는 그대로
+  expect_equal(sf::st_coordinates(y[2, ])[, 1:2], sf::st_coordinates(x[2, ])[, 1:2])
+  expect_silent(.fix_geometry(y))
+})
+
+dup_json <- '{"type":"FeatureCollection","features":[{"type":"Feature","id":"x.1","geometry":{"type":"Polygon","coordinates":[[[127,37],[127.1,37],[127.1,37],[127.1,37.1],[127,37]]]},"properties":{"emd_cd":"11110101"}}],"numberMatched":1}'
+
+test_that("SHP 저장은 기본으로 보정하고, sf 로만 받을 때는 원본 그대로", {
+  local_mocked_bindings(.vw_call = function(...) dup_json)
+  raw <- admb_vworld("emd", key = "k", quiet = TRUE, pause = 0)
+  expect_false(sf::st_is_valid(raw))
+  path <- file.path(withr::local_tempdir(), "a.shp")
+  suppressMessages(admb_vworld_shp("emd", path, key = "k", quiet = TRUE, pause = 0))
+  expect_true(all(sf::st_is_valid(sf::st_read(path, quiet = TRUE))))
+  suppressMessages(admb_vworld_shp("emd", path, key = "k", quiet = TRUE,
+                                   pause = 0, make_valid = FALSE))
+  expect_false(all(sf::st_is_valid(sf::st_read(path, quiet = TRUE))))
+})

@@ -1,3 +1,12 @@
+# admboundary.molit 0.2.1
+
+* **SHP 저장 시 invalid 도형 자동 보정** — `admb_vworld_shp()` 와 선택창의
+  SHP 저장은 중복 꼭짓점·점 부족·자기교차로 invalid 인 도형을 자동으로
+  고치고 모든 도형을 MULTIPOLYGON 으로 맞춘다. 끄려면
+  `admb_vworld_shp(..., make_valid = FALSE)`.
+* `make_valid = TRUE` 는 이제 invalid 도형만 골라 보정한다 (유효한 도형의
+  좌표는 그대로).
+
 # admboundary.molit 0.2.0
 
 * **선택창** — `admb_vworld()` 를 `level` 없이 실행하면 경계 종류 → 시·도 →

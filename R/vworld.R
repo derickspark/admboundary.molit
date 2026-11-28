@@ -180,8 +180,11 @@ admb_codes <- function(level = c("sido", "sigungu", "emd", "ri"),
 #' 2,000건이 넘는 범위는 코드 앞자리를 한 자리씩 늘려 자동으로 나눠 받는다.
 #' 전국 `"ri"` 는 10분 이상 걸릴 수 있다.
 #'
-#' 일부 도형은 `sf::st_is_valid()` 가 `FALSE` 이다. 면적·중첩 계산에 쓸
-#' 때는 `make_valid = TRUE` 를 권장한다.
+#' 원본에는 중복 꼭짓점, 점이 모자란 고리, 자기교차 때문에
+#' `sf::st_is_valid()` 가 `FALSE` 인 도형이 섞여 있다. SHP 로 저장할 때
+#' (`admb_vworld_shp()`, 선택창의 SHP 저장)는 이런 도형을 자동으로 보정하고,
+#' 모든 도형을 MULTIPOLYGON 으로 맞춘다. `admb_vworld()` 로 `sf` 객체만 받을
+#' 때는 `make_valid = TRUE` 를 줘야 보정한다.
 #'
 #' @param level 경계 단위. `"sido"`(시도), `"sigungu"`(시군구),
 #'   `"emd"`(읍면동), `"ri"`(리) 중 하나. [admb_layers()] 참고.
@@ -192,7 +195,9 @@ admb_codes <- function(level = c("sido", "sigungu", "emd", "ri"),
 #' @param key 브이월드 인증키. 기본값은 [admb_get_vworld_key()].
 #' @param domain 인증키 발급 때 등록한 URL. 보통 비워 둔다.
 #' @param crs 좌표계 EPSG 번호. 기본 `4326`.
-#' @param make_valid `TRUE` 면 [sf::st_make_valid()] 를 적용한다.
+#' @param make_valid `TRUE` 면 invalid 도형을 [sf::st_make_valid()] 로
+#'   보정한다. 기본값은 `admb_vworld()` 가 `FALSE`, `admb_vworld_shp()` 가
+#'   `TRUE`.
 #' @param quiet `TRUE` 면 진행 메시지를 숨긴다.
 #' @param pause 호출 사이 대기 시간(초).
 #'
@@ -240,9 +245,45 @@ admb_vworld <- function(level = NULL,
                startsWith(as.character(res[[lay$code_col]]), prefix), ]
   if (!nrow(res)) return(NULL)
   res <- sf::st_set_crs(res, crs)
-  if (make_valid) res <- sf::st_make_valid(res)
+  if (make_valid || !is.null(shp_path)) res <- .fix_geometry(res, quiet)
   if (!is.null(shp_path)) .write_shp(res, shp_path)
   if (by_menu) invisible(res) else res
+}
+
+# invalid 도형(중복 꼭짓점·점 부족·자기교차)만 골라 보정하고, 전체를
+# MULTIPOLYGON 으로 맞춘다. 유효한 도형의 좌표는 건드리지 않는다.
+#
+# 경위도 좌표는 구면(s2)과 평면(GEOS) 두 기준으로 검사한다. 중복 꼭짓점은
+# s2 에서만, 일부 자기교차는 GEOS 에서만 걸리기 때문이다. 보정은 GEOS 로
+# 하고(고리 방향이 SHP 규격에 맞게 나온다), 그래도 s2 에서 invalid 로 남는
+# 도형만 s2 로 다시 고친다.
+.fix_geometry <- function(x, quiet = FALSE) {
+  g <- sf::st_geometry(x)
+  planar <- function(expr) {
+    old <- suppressMessages(sf::sf_use_s2(FALSE))
+    on.exit(suppressMessages(sf::sf_use_s2(old)))
+    suppressWarnings(expr)
+  }
+  invalid <- function(g) {
+    v <- sf::st_is_valid(g)
+    is.na(v) | !v
+  }
+  polygons_only <- function(f) {
+    mixed <- !sf::st_geometry_type(f) %in% c("POLYGON", "MULTIPOLYGON")
+    for (i in which(mixed)) {
+      f[i] <- sf::st_union(sf::st_collection_extract(f[i], "POLYGON"))
+    }
+    f
+  }
+  bad <- invalid(g) | planar(invalid(g))
+  if (any(bad)) {
+    g[bad] <- planar(polygons_only(sf::st_make_valid(g[bad])))
+    left <- invalid(g)
+    if (any(left)) g[left] <- polygons_only(sf::st_make_valid(g[left]))
+    if (!quiet) message("invalid 도형 ", sum(bad), "건 보정")
+  }
+  sf::st_geometry(x) <- sf::st_cast(g, "MULTIPOLYGON")
+  x
 }
 
 .write_shp <- function(x, path) {
@@ -257,8 +298,8 @@ admb_vworld <- function(level = NULL,
 #'   파일은 덮어쓴다.
 #' @param ... `admb_vworld()` 로 넘길 인자.
 #' @export
-admb_vworld_shp <- function(level, path, ...) {
-  x <- admb_vworld(level, ...)
+admb_vworld_shp <- function(level, path, ..., make_valid = TRUE) {
+  x <- admb_vworld(level, ..., make_valid = make_valid)
   if (is.null(x)) stop("받은 구역이 없어 저장하지 않았습니다.", call. = FALSE)
   .write_shp(x, path)
   invisible(x)
